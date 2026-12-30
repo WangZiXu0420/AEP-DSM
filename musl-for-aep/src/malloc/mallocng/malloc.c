@@ -805,7 +805,6 @@ void init_pv_allocator() {
         return;
     }
 
-    // 使用 mmap 分配 4GB 虚拟地址空间
     pv_pool.base = mmap(NULL, POOL_TOTAL_SIZE, PROT_READ | PROT_WRITE,
                                      MAP_PRIVATE|MAP_ANON|MAP_USE_PV, -1, 0);
     if (pv_pool.base == NULL) {
@@ -814,7 +813,6 @@ void init_pv_allocator() {
         return;
     }
 
-    // 初始化位图
     pv_pool.total_pages = POOL_MAX_PAGES;
     pv_pool.free_pages = POOL_MAX_PAGES;
     pv_pool.page_bitmap = (uint64_t*) mmap(NULL, POOL_BITMAP_SIZE * sizeof(uint64_t), 

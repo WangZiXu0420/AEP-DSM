@@ -26,7 +26,7 @@ extern "C" {
 #include <lock.h>
 #include "syscall.h"
 
-#define TABLE_SIZE 128 // 哈希映射表大小，根据实际需要调整
+#define TABLE_SIZE 128
 #define PAGE_SHIFT 12 
 #define PAGE_SIZE  (1 << PAGE_SHIFT)
 #define HLIST_HSHIFT 24

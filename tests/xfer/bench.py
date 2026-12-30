@@ -3,17 +3,21 @@ import csv,sys,os,subprocess as sp,re,statistics as st,tempfile,shutil
 from pathlib import Path
 here=Path(__file__).resolve().parent
 repo=here.parent.parent
-os.sched_setaffinity(0,{5})
 out=sys.argv[1]
-# Use the public allocator tree, independent of the importing commit IDs.
-versions={'original':'6bf17fcc4bcf000e3301520a319f76c519d3b243'}
-phase1=os.getenv('AEP_PHASE1_TREE','aac88be5952c57664320a4a94795b378ae8fe882')
-if sp.run(['git','cat-file','-e',phase1+'^{tree}'],cwd=repo,stderr=sp.DEVNULL).returncode==0:
-    versions['phase1']=phase1
-elif 'AEP_PHASE1_TREE' in os.environ:
-    sys.exit('AEP_PHASE1_TREE must identify an available allocator directory tree')
-else:
-    print('Intermediate tree unavailable. Comparing original and updated only.', file=sys.stderr)
+cpus=os.sched_getaffinity(0)
+worker=44 if 44 in cpus else max(cpus)
+controller=5 if 5 in cpus and worker!=5 else min(cpus)
+os.sched_setaffinity(0,{controller})
+versions={}
+for label,key in [('original','AEP_ORIGINAL_TREE'),('phase1','AEP_PHASE1_TREE')]:
+    if key in os.environ:
+        try:
+            tree=sp.check_output(['git','rev-parse','--verify','--end-of-options',os.environ[key]],
+                                 cwd=repo,text=True,stderr=sp.DEVNULL).strip()
+            sp.run(['git','cat-file','-e',tree+':aep-malloc.c'],cwd=repo,check=True,stderr=sp.DEVNULL)
+        except sp.CalledProcessError:
+            sys.exit(f'{key} must identify an available allocator directory tree')
+        versions[label]=tree
 versions['updated']=None
 cases={
  'hot20k':['20000','64','4','--mode=single','--dst=20'],
@@ -29,7 +33,7 @@ with tempfile.TemporaryDirectory(dir='.') as d:
         for sub in ['tests/transfer_bench','tests/aep_dsm_client']:
             shutil.copytree(repo/sub,dest/sub,ignore=shutil.ignore_patterns('*.o','*.a','transfer_bench'))
         if rev:
-            ar=sp.check_output(['git','archive','--prefix=allocator/',rev],cwd=repo)
+            ar=sp.check_output(['git','archive','--prefix=allocator/',rev,'--'],cwd=repo)
             sp.run(['tar','xf','-','-C',str(dest)],input=ar,check=True)
         else:
             shutil.copytree(repo/'allocator',dest/'allocator',ignore=shutil.ignore_patterns('*.o','*.a','aep-malloc'))
@@ -46,7 +50,7 @@ with tempfile.TemporaryDirectory(dir='.') as d:
                 j=i%len(order)
                 for v in order[j:]+order[:j]:
                     exe='tests/transfer_bench/transfer_bench' if args else 'distinct'
-                    log=sp.check_output(['taskset','-c','44',str(d/v/exe),*args],text=True,timeout=30)
+                    log=sp.check_output(['taskset','-c',str(worker),str(d/v/exe),*args],text=True,timeout=30)
                     t=float(re.search(r'latency = ([0-9.]+) ns/transfer',log)[1])
                     if i:
                         w.writerow([case,v,i,t]); f.flush()

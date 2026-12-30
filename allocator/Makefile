@@ -1,7 +1,3 @@
-#/mnt/musl-for-directfs/obj/musl-gcc -g -nostartfiles -static -o fdlhelper fdlhelper.c -Wl,-T,custom.ld -e my_entry_point -mcmodel=medium -Wl,--no-relax
-#../musl-for-aep/obj/musl-gcc
-#-nostartfiles -static -Wl,-T,custom.ld -e my_entry_point -Wl,--no-relax
-
 AEP ?= 0
 DIRECT_LINK ?= 0
 OPT ?= -O2

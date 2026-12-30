@@ -10,7 +10,7 @@ LDLIBS += -pthread -latomic
 OUT ?= .
 ifeq ($(SINGLE_NODE),1)
 DRIVER := single.c
-RECLAIM := ../phase1/single.c
+RECLAIM := ../regression/single.c
 else
 DRIVER := aep.c
 RECLAIM := reclaim.c

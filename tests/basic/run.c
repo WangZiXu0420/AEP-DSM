@@ -20,7 +20,7 @@
 
 int call_loader(char *write_string, int choose)
 {
-    char *argv[] = {"../../loader/pv_loader", "fdlhelper"};
+    char *argv[] = {"../../loader/pv_loader", "fdlhelper", NULL};
     char *envp[] = {NULL};
 
     if (execve("../../loader/pv_loader", argv, envp) == -1) {
@@ -28,7 +28,7 @@ int call_loader(char *write_string, int choose)
         return -1;
     }
 	
-    return 0; // 不会执行到这里
+    return 0;
 }
 
 int run_the_test()

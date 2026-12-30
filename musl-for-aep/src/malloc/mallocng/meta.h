@@ -66,16 +66,16 @@ struct malloc_context {
 	uintptr_t brk;
 };
 
-#define POOL_PAGE_SIZE 4096                // 页大小为 4KB
+#define POOL_PAGE_SIZE 4096
 #define POOL_TOTAL_SIZE (4ULL * 1024 * 1024 * 1024) // 4GB
 #define POOL_MAX_PAGES (POOL_TOTAL_SIZE / POOL_PAGE_SIZE)
-#define POOL_BITMAP_SIZE ((POOL_MAX_PAGES + 63) / 64) // 位图大小（字节）
+#define POOL_BITMAP_SIZE ((POOL_MAX_PAGES + 63) / 64)
 
 struct pv_mempool {
-    uint8_t* base;        // 基地址
-    size_t total_pages;   // 总页数
-    size_t free_pages;    // 空闲页数
-    uint64_t* page_bitmap; // 位图（每个 bit 表示一页状态）
+    uint8_t* base;
+    size_t total_pages;
+    size_t free_pages;
+    uint64_t* page_bitmap;
 	size_t last_scan_pos;
 	int lock;
 };
@@ -100,28 +100,25 @@ static inline void pv_pool_resetlock()
 
 
 static inline void pv_pool_print_bitmap(void) {
-    size_t total_qwords = POOL_BITMAP_SIZE; // 计算完整的 64 位块数
+    size_t total_qwords = POOL_BITMAP_SIZE;
 
     for (size_t qword_idx = 0; qword_idx < total_qwords; qword_idx++) {
-        uint64_t qword = pv_pool.page_bitmap[qword_idx]; // 获取当前 64 位块
+        uint64_t qword = pv_pool.page_bitmap[qword_idx];
 
-        // 如果当前块全 0，跳过
         if (qword == 0) {
             continue;
         }
 
 		printf("line%d: ", qword_idx);
 
-        // 打印当前块的每一位
         for (int bit_idx = 63; bit_idx >= 0; bit_idx--) {
             printf("%d", (qword & (1ULL << bit_idx)) ? 1 : 0);
         }
-        printf("\n"); // 每行显示一个 64 位块
+        printf("\n");
     }
 }
 
 static inline size_t calculate_page_count(size_t memory_size) {
-    // 向上取整
     return (memory_size + POOL_PAGE_SIZE - 1) / POOL_PAGE_SIZE;
 }
 
@@ -131,7 +128,6 @@ static inline int pv_pool_is_page_free(size_t page) {
     return !(pv_pool.page_bitmap[qword] & (1ULL << bit));
 }
 
-// 设置页状态
 static inline void pv_pool_set_page_used(size_t page, int used) {
     size_t qword = page / 64;
     size_t bit = page % 64;
@@ -142,7 +138,6 @@ static inline void pv_pool_set_page_used(size_t page, int used) {
     }
 }
 
-// 快速查找连续空闲页（Next Fit + 块扫描优化）
 static inline void* pv_pool_allocate_pages(size_t num_pages) {
     if (num_pages == 0 || num_pages > pv_pool.free_pages) {
         printf("Invalid page count: %zu\n", num_pages);
@@ -161,7 +156,6 @@ static inline void* pv_pool_allocate_pages(size_t num_pages) {
     size_t current_streak = 0;
     size_t scan_start = pv_pool.last_scan_pos;
 
-    // 从上次扫描位置开始，循环扫描
     for (size_t current_page = scan_start; current_page < pv_pool.total_pages; current_page++) {
 
         if (pv_pool_is_page_free(current_page)) {
@@ -177,12 +171,10 @@ static inline void* pv_pool_allocate_pages(size_t num_pages) {
     }
 
 	pv_pool_unlock();
-    // 未找到连续页
     printf("No enough consecutive pages: %zu\n", num_pages);
     return NULL;
 
 found:
-    // 标记页为已使用
     for (size_t p = start_page; p < start_page + num_pages; p++) {
         pv_pool_set_page_used(p, 1);
     }
@@ -193,7 +185,6 @@ found:
     return pv_pool.base + start_page * POOL_PAGE_SIZE;
 }
 
-// 释放内存
 static inline void pv_pool_free_pages(void* ptr, size_t num_pages) {
     if (!ptr || num_pages == 0) {
         printf("Invalid free\n");
@@ -209,7 +200,6 @@ static inline void pv_pool_free_pages(void* ptr, size_t num_pages) {
         return;
     }
 
-    // 检查所有页是否已分配
     for (size_t p = start_page; p < start_page + num_pages; p++) {
         if (pv_pool_is_page_free(p)) {
             printf("Page %zu not allocated\n", p);
@@ -218,7 +208,6 @@ static inline void pv_pool_free_pages(void* ptr, size_t num_pages) {
         }
     }
 
-    // 标记页为空闲
     for (size_t p = start_page; p < start_page + num_pages; p++) {
         pv_pool_set_page_used(p, 0);
     }

@@ -4,5 +4,4 @@
 *.specs
 *.so
 *.mak
-
-
+/obj/

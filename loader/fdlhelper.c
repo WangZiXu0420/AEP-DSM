@@ -35,15 +35,14 @@ int foobar(int x)
     return b;
 }
 
-#define FILENAME "/root/output.txt"
+#define FILENAME "output.txt"
 #define BUFFER_SIZE 256
 
 void test_read_write() 
 {
-    int fd = open(FILENAME, O_CREAT | O_WRONLY | O_TRUNC);
+    int fd = open(FILENAME, O_CREAT | O_WRONLY | O_TRUNC, 0600);
     if (fd == -1) {
-        printf("open file failed\n");
-        perror("打开文件失败");
+        perror("open " FILENAME);
         return;
     }
     printf("open fd: %d\n", fd);
@@ -51,37 +50,33 @@ void test_read_write()
     const char *data = "Hello, this is a test for the read and write functions.\n";
     ssize_t bytes_written = write(fd, data, strlen(data));
     if (bytes_written == -1) {
-        perror("写入文件失败");
+        perror("write " FILENAME);
         close(fd);
         return;
     }
-    printf("写入数据：%s\n", data);
+    printf("Wrote: %s\n", data);
 
-    // 关闭文件描述符
     close(fd);
 
-    // 重新打开文件以读取
     fd = open(FILENAME, O_RDONLY);
     if (fd == -1) {
-        perror("打开文件失败");
+        perror("open " FILENAME);
         return;
     }
 
-    printf("读取文件内容：\n");
+    printf("File contents:\n");
     char buffer[BUFFER_SIZE];
     ssize_t bytes_read;
 
-    // 循环读取文件内容
     while ((bytes_read = read(fd, buffer, sizeof(buffer) - 1)) > 0) {
-        buffer[bytes_read] = '\0'; // 确保缓冲区以 NULL 结尾
+        buffer[bytes_read] = '\0';
         printf("%s", buffer);
     }
 
     if (bytes_read == -1) {
-        perror("读取文件失败");
+        perror("read " FILENAME);
     }
 
-    // 关闭文件描述符
     close(fd);
 }
 
@@ -92,11 +87,10 @@ int shared_memory[2];
 void test_lock()
 {
     int status = -1;
-    // 初始化锁和共享资源
     volatile int *lock = shared_memory;
     int *shared_counter = shared_memory + 1;
-    *lock = 0; // 锁初始化为未加锁
-    *shared_counter = 0; // 计数器初始化为 0
+    *lock = 0;
+    *shared_counter = 0;
 
     int NUM_PROCESSES = 4, NUM_ITERATIONS = 2;
     printf("Starting test with %d processes and %d iterations per process...\n", NUM_PROCESSES, NUM_ITERATIONS);
@@ -104,33 +98,29 @@ void test_lock()
     for (int i = 0; i < NUM_PROCESSES; ++i) {
         pid_t pid = fork();
         if (pid == 0) {
-            // 子进程逻辑
             for (int j = 0; j < NUM_ITERATIONS; ++j) {
-                my_lock(lock); // 加锁
+                my_lock(lock);
 
-                // 临界区，修改共享计数器
                 int temp = *shared_counter;
-                usleep(rand() % 1000); // 模拟临界区操作耗时
+                usleep(rand() % 1000);
                 *shared_counter = temp + 1;
                 printf("Process %d: shared counter = %d\n", getpid(), *shared_counter);
 
-                my_unlock(lock); // 解锁
+                my_unlock(lock);
             }
 
             printf("Process %d finished\n", getpid());
-            exit(0); // 子进程结束
+            exit(0);
         } else if (pid < 0) {
             printf("Failed to create child process\n");
             exit(1);
         }
     }
 
-    // 等待所有子进程结束
     for (int i = 0; i < NUM_PROCESSES; ++i) {
         wait(&status);
     }
 
-    // 验证结果
     if (*shared_counter == NUM_PROCESSES * NUM_ITERATIONS) {
         printf("Test passed! Shared counter = %d\n", *shared_counter);
     } else {
@@ -169,7 +159,7 @@ unsigned long pv_file_operations(int call_number, ...) {
             // get args
             const char *path = va_arg(args, const char *);
             int flags = va_arg(args, int);
-            mode_t mode = va_arg(args, mode_t);  // 可选模式
+            mode_t mode = va_arg(args, mode_t);
             result = pv_open(path, flags, mode);
             if (result == -1) {
                 perror("open failed");

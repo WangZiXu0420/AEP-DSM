@@ -17,7 +17,6 @@ size_t __stdio_read(FILE *f, unsigned char *buf, size_t len)
 
 		cnt = read(f->fd, iov[0].iov_base, iov[0].iov_len);
 		// cnt += read(f->fd, iov[1].iov_base, iov[1].iov_len);
-		// 不需要去预读取数据，因为需要目前文件系统中已有的数据也只是需要memcpy
 	}
 	else {
 		printf("musl lib: stdio_read, sys_read\n");

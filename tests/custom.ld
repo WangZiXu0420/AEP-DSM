@@ -17,7 +17,7 @@ SECTIONS
   {
     PROVIDE(__entry_start = .);
     KEEP(*(.text.my_entry_point))
-    . = ALIGN(0x1000);  /* 4KB 对齐 */
+    . = ALIGN(0x1000);
     PROVIDE(__entry_end = .);
   }
   
