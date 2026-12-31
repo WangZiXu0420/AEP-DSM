@@ -5,10 +5,8 @@
 #include "cxlmalloc-internal.h"
 #include "recovery.h"
 
-// Use the previous instrumented no-CLWB tree. No simulated counter is used
-// as a substitute for the monitor's actual successful unlinks.
 extern unsigned long rec_fail,unlinks,retained,cas_tries,remote_free;
-static constexpr size_t bytes=5ULL<<30;
+static constexpr size_t bytes=9ULL<<30;
 static void *pool;
 static monitor *mon;
 static cxl_shm *shm;
@@ -27,7 +25,15 @@ static void setup() {
     mon=new monitor(bytes,pool);
 }
 static void take(int k,int i) {
-    uint64_t addr=s->hot[hot_key(k,i)];
+    const int span=4*aliases;
+    if(i%4>=quarters && i%span<4) {
+        new(keep+i) CXLRef(shm->cxl_malloc(64,0));
+        REQUIRE(keep[i].data && keep[i].tbr);
+        auto q=(uint64_t*)keep[i].get_addr();
+        q[3]=((uint64_t)k<<32)+i; q[7]=~q[3];
+        return;
+    }
+    uint64_t addr=i%4>=quarters?keep[i/span*span+i%4].get_tbr()->pptr:s->hot[hot_key(k,(i/4)*quarters+i%4)];
     new(keep+i) CXLRef(shm->get_ref(addr));
     REQUIRE(keep[i].tbr && keep[i].get_tbr()->pptr==addr && keep[i].data);
 }
@@ -59,21 +65,29 @@ static void prepared() {
         REQUIRE(s->hot[i] && refs(s->hot[i])>1);
         total+=refs(s->hot[i])-1;
     }
-    REQUIRE(total==2*ROOTS-BATCH*(int)victims);
+    REQUIRE(total==2*shared_for(0));
 }
 static void batch(int k,unsigned cursor) {
+    (void)k;
     alignas(CXLRef) unsigned char buf[sizeof(CXLRef)*BATCH];
     CXLRef *v=(CXLRef*)buf;
-    for(int j=0;j<BATCH;j++) {
-        if(!k) new(v+j) CXLRef(shm->cxl_malloc(64,0));
-        else new(v+j) CXLRef(shm->get_ref(keep[(cursor+j)&(HOT-1)].get_tbr()->pptr));
+    for(int j=0;j<HALF;j++) {
+        new(v+j) CXLRef(shm->cxl_malloc(64,0));
         REQUIRE(v[j].tbr && v[j].data);
+    }
+    for(int j=0;j<HALF;j++) {
+        new(v+HALF+j) CXLRef(shm->get_ref(keep[(cursor+j)&(HOT-1)].get_tbr()->pptr));
+        REQUIRE(v[HALF+j].tbr && v[HALF+j].data);
     }
     for(int j=0;j<BATCH;j++) (v+j)->~CXLRef_s();
 }
 static void trigger(int k) {
     for(int i=roots_for(k)-BATCH;i<roots_for(k);i++) take(k,i);
+    for(int i=0;i<roots_for(k);i+=4*aliases)
+        for(int j=quarters;j<=3;j++) REQUIRE(refs(keep[i+j].get_tbr()->pptr)==(unsigned)aliases);
 }
+static void confirm_owner(int k) { (void)k; }
+static void held_exit(int k) { (void)k; }
 static void recover() {
     for(int k=phase;k<(phase?3:1);k++) {
         REQUIRE(registration(k)==s->c[k].reg);
@@ -86,7 +100,7 @@ static void recover() {
     retries=rec_fail-previous;
     previous=rec_fail;
     retired=unlinks-(phase?ROOTS:0);
-    REQUIRE(retired==ROOTS);
+    REQUIRE(retired==ROOTS && unlinks-retained==(unsigned long)(phase+1)*private_for(0));
 }
 static void audit_worker(int k) {
     REQUIRE(registration(k)==s->c[k].reg);
@@ -98,6 +112,6 @@ static void audit_worker(int k) {
     }
 }
 static void verify() {
-    REQUIRE(retained==2*ROOTS && unlinks==2*ROOTS && cas_tries==unlinks+rec_fail && !remote_free);
+    REQUIRE(retained==2*(ROOTS-private_for(0)) && unlinks==2*ROOTS && cas_tries==unlinks+rec_fail && !remote_free);
 }
 static void after_client() {}

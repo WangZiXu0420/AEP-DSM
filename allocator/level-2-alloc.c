@@ -21,24 +21,26 @@ static inline void relist(client_local_state_t *cls, page_t *page)
 static void collect_returns(client_local_state_t *cls)
 {
     segment_allocation_state_t *map = (void *)(local_image + SEGMENT_ALLOCATION_VEC_START);
-    for (uint64_t mask = cls->segments; mask; mask &= mask - 1) {
-        segment_allocation_state_t *sas = &map[__builtin_ctzll(mask)];
-        struct state_free_info info = state_pair_load(&sas->info);
-        while (info.node_free) {
-            struct state_free_info empty = {info.state, 0};
-            if (!state_pair_cas(&sas->info, &info, empty))
-                continue;
-            obj_block_t *b = (void *)info.node_free;
-            while (b) {
-                obj_block_t *next = b->next;
-                page_t *p = cxl_ptr_page(b);
-                b->next = p->free;
-                p->free = b;
-                --p->used;
-                relist(cls, p);
-                b = next;
+    for (size_t word = 0; word < (TOTAL_SEGMENT_NUMBER + 63) / 64; ++word) {
+        for (uint64_t mask = cls->segments[word]; mask; mask &= mask - 1) {
+            segment_allocation_state_t *sas = &map[64 * word + __builtin_ctzll(mask)];
+            struct state_free_info info = state_pair_load(&sas->info);
+            while (info.node_free) {
+                struct state_free_info empty = {info.state, 0};
+                if (!state_pair_cas(&sas->info, &info, empty))
+                    continue;
+                obj_block_t *b = (void *)info.node_free;
+                while (b) {
+                    obj_block_t *next = b->next;
+                    page_t *p = cxl_ptr_page(b);
+                    b->next = p->free;
+                    p->free = b;
+                    --p->used;
+                    relist(cls, p);
+                    b = next;
+                }
+                break;
             }
-            break;
         }
     }
 }
@@ -227,6 +229,10 @@ void cxl_page_free(client_local_state_t *cls, page_t* page, page_queue_t* pq, in
     return;
 }
 
+#ifdef AEP_RECOVERY_BENCH
+unsigned long private_frees;
+#endif
+
 void _level2_free(int client_id, bool special, obj_block_t* b)
 {
     client_local_state_t *cls = &cls_all[client_id];
@@ -242,7 +248,7 @@ void _level2_free(int client_id, bool special, obj_block_t* b)
     if (segment->client_id == client_id) {
         size_t index = ((uintptr_t)segment - (uintptr_t)local_image - SEGMENTS_AREA_START)
                        >> SEGMENT_SHIFT;
-        if (index >= TOTAL_SEGMENT_NUMBER || !(cls->segments & (UINT64_C(1) << index)))
+        if (index >= TOTAL_SEGMENT_NUMBER || !(cls->segments[index / 64] & (UINT64_C(1) << (index % 64))))
             return;
     }
     // Live fields are initialized by take_block callers on reuse.
@@ -256,6 +262,9 @@ void _level2_free(int client_id, bool special, obj_block_t* b)
 
     if(segment->client_id == client_id)
     {
+#ifdef AEP_RECOVERY_BENCH
+        if (!special) ++private_frees;
+#endif
         if (--page->used == 0) {
             cxl_page_free(cls, page, &cls->pages[page->bin], client_id);
             return;

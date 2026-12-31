@@ -4,7 +4,7 @@
 // both the generation and the root offset. Zero means unused. Only the
 // receiver's AEP context owns consumption. On its node's death the global
 // service retires the old inbox, including any messages still in flight.
-enum { OFFSET_BITS = 28 };
+enum { OFFSET_BITS = TOTAL_CHUNK_NUMBER > 4 ? 29 : 28 };
 #define INDEX_MASK ((UINT64_C(1) << OFFSET_BITS) - 1)
 #define LAST_ERA (UINT64_MAX >> OFFSET_BITS)
 _Static_assert((TOTAL_MEM_SIZE - SEGMENTS_AREA_START) / 16 <= INDEX_MASK + 1,

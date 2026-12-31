@@ -12,6 +12,7 @@ ifeq ($(SINGLE_NODE),1)
 DRIVER := single.c
 RECLAIM := ../regression/single.c
 else
+FLAGS += -DTOTAL_CHUNK_NUMBER=8 -DAEP_RECOVERY_BENCH
 DRIVER := aep.c
 RECLAIM := reclaim.c
 endif
@@ -35,8 +36,6 @@ FLAGS += -DAEP_DSM_EMBEDDED -fPIC
 LDINPUT = $(OUT)/libaep-fig13.so
 LINK = -L$(OUT) -laep-fig13 -Wl,-rpath,'$$ORIGIN'
 else ifeq ($(MODE),aep-sim)
-# CONFIG_AEP allocator logic with a separate host test entry and a fresh
-# shared DRAM fixture. No real DAX allocation, loader or protection boundary.
 FLAGS += -DAEP_DSM_EMBEDDED -DCONFIG_AEP
 LDINPUT = $(OBJS)
 LINK = $(LDINPUT)
@@ -46,7 +45,7 @@ endif
 
 $(D)/flags: FORCE
 	@mkdir -p $(D)
-	@printf "%s\n" "$(CC) $(CFLAGS) $(CPPFLAGS) $(OPT) $(MODE) $(LDFLAGS) $(ALLOCATOR_DEFS)" > $@.tmp
+	@printf "%s\n" "$(CC) $(CFLAGS) $(CPPFLAGS) $(OPT) $(MODE) $(LDFLAGS) $(SINGLE_NODE) $(ALLOCATOR_DEFS)" > $@.tmp
 	@cmp -s $@.tmp $@ || mv -f $@.tmp $@
 	@rm -f $@.tmp
 
@@ -61,6 +60,16 @@ $(OUT)/aep: $(DRIVER) common.h bench_memory.h $(LDINPUT) FORCE
 	$(CC) $(FLAGS) $(LDFLAGS) $< $(LINK) $(LDLIBS) -o $@
 $(OUT)/reclaim: $(RECLAIM) $(LDINPUT) FORCE
 	$(CC) $(FLAGS) -UNDEBUG $(LDFLAGS) $< $(LINK) $(LDLIBS) -o $@
+ifeq ($(SINGLE_NODE),0)
+.PHONY: peers timeline ratios
+peers:
+	bash build-peers.sh "$(OUT)"
+timeline: all peers
+	python3 run.py --system all --runs $(or $(RUNS),5) --bin-dir "$(OUT)" --out "$(OUT)/runs/timeline"
+	python3 plot.py "$(OUT)/runs/timeline" "$(OUT)/runs/timeline"
+ratios: all peers
+	python3 ratios.py --runs $(or $(RUNS),1) --bin-dir "$(OUT)" --out "$(OUT)/runs/ratios"
+endif
 check: $(OUT)/aep $(OUT)/reclaim
 	$(OUT)/reclaim
 	python3 run.py --runs 1 --bin-dir $(OUT) --out $(OUT)/runs

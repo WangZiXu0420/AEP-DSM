@@ -64,7 +64,7 @@ typedef struct __attribute__((aligned(64))) client_local_state_s{
     uint64_t        sender_queue;
     uint64_t        receiver_queue;
     unsigned        recv_cursor;
-    uint64_t        segments;
+    uint64_t        segments[(TOTAL_SEGMENT_NUMBER + 63) / 64];
     segment_t       *current;
 } client_local_state_t;
 
@@ -89,7 +89,6 @@ typedef struct node_allocation_state_s{
 
 void init_client_state(client_local_state_t *cls, int client_id);
 _Static_assert(sizeof(segment_t) <= PAGE_SIZE, "segment metadata exceeds page zero");
-_Static_assert(TOTAL_SEGMENT_NUMBER <= 64, "expand segment mask");
 extern client_local_state_t cls_all[NUM_CLIENT];
 extern node_allocation_state_t node_all[NUM_NODE];
 

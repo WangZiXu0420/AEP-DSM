@@ -23,7 +23,9 @@
 
 #define CHUNK_SIZE (SEGMENT_SIZE * 16) //64MB * 16 = 1GB
 #define SEGMENT_PER_CHUNK (CHUNK_SIZE / SEGMENT_SIZE) //16
-#define TOTAL_CHUNK_NUMBER (4) //4GB
+#ifndef TOTAL_CHUNK_NUMBER
+#define TOTAL_CHUNK_NUMBER 4
+#endif
 #define MAX_CHUNK_PER_NODE TOTAL_CHUNK_NUMBER
 #define TOTAL_SEGMENT_NUMBER (SEGMENT_PER_CHUNK * TOTAL_CHUNK_NUMBER)
 
@@ -33,7 +35,7 @@
 # define SEGMENT_ALLOCATION_VEC_START   (ZU(1)<<23) //level-2 segment_allocation_state list
 # define SEGMENT_ALLOCATION_VEC_SIZE (ZU(1)<<22)
 # define ERA_ARRAY_START             (ZU(1)<<25)
-# define HASH_TABLE_START            (ZU(1)<<28)
+# define HASH_TABLE_START            (ZU(1) << (TOTAL_CHUNK_NUMBER > 4 ? 29 : 28))
 # define HASH_TABLE_SIZE             (ZU(1)<<20)
 #define SEGMENTS_AREA_START          (ZU(1)<<30)
 

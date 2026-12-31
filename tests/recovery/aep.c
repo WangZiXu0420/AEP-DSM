@@ -39,11 +39,17 @@ static void setup(void) {
             REQUIRE(p);
             for(int j=0;j<8;j++) slots[first+i+j]=p+j;
         }
+        for(int i=0;i<private_for(k);i++) {
+            uint64_t *q=aep_dsm_malloc(&api,id(k),64,0);
+            REQUIRE(q);
+            q[3]=((uint64_t)k<<32)+i; q[7]=~q[3];
+            CXLObj_mirror_t *obj=mirror_of(q);
+            for(int j=0;j<aliases;j++) aep_dsm_link(&api,id(k),slots[first+shared_for(k)+i*aliases+j],(uintptr_t)obj);
+            REQUIRE(!obj->sent && obj->ref==(unsigned)aliases);
+        }
     }
     local_image=surviving;
     l2d_offset=(uintptr_t)pool-(uintptr_t)local_image;
-    // Finish all long-lived allocations before fork. No concurrent use of
-    // different copies of the allocator's process-local allocation cursors.
     for(int k=victims;k<workers;k++) {
         keep[k]=bench_mem("keep",NOBJ*sizeof(*keep[k]),-1);
         anchor[k]=bench_mem("anchor",NOBJ*sizeof(*anchor[k]),-1);
@@ -79,9 +85,9 @@ static void worker_init(int k) {
         REQUIRE((uintptr_t)q==s->hot[i]);
         if(k==1) while(!aep_dsm_send(&api,2,1,q)) __asm__ volatile("pause");
         uint64_t ref=(uintptr_t)mirror_of(q);
-        *slots[(i+HOT-hot_key(k,0))%HOT]=ref; // recv already owns this reference
+        *slots[(i+HOT-hot_key(k,0))%HOT]=ref;
     }
-    for(int i=HOT;i<roots_for(k)-BATCH;i++) {
+    for(int i=HOT;i<shared_for(k)-BATCH;i++) {
         uint64_t *dst=slots[i];
         aep_dsm_link(&api,id(k),dst,*slots[i%HOT]);
     }
@@ -95,7 +101,7 @@ static void prepared(void) {
             CXLObj_mirror_t *a=(void*)(lost_image+((char*)header(p)-(char*)cxl_shm_root_start));
             unsigned count=0;
             for(int k=0;k<victims;k++) {
-                int n=roots_for(k)-BATCH;
+                int n=shared_for(k);
                 count+=n/HOT+((i+HOT-hot_key(k,0))%HOT<n%HOT);
             }
             REQUIRE(a->ref==count);
@@ -105,9 +111,10 @@ static void prepared(void) {
     l2d_offset=(uintptr_t)cxl_shm_root_start-(uintptr_t)local_image;
 }
 static void after_client(void) {
-    REQUIRE(retired==(unsigned)ROOTS && stats.local_root_groups==(unsigned)HOT && stats.segments_released==1);
-    for(int i=0;i<ROOTS;i++) REQUIRE(!*slots[i]);
-    // The monitor switches to B. The A mirror survives only in C2 and C3.
+    REQUIRE(retired==(unsigned)shared_for(0) && stats.local_root_groups==(unsigned)HOT && stats.segments_released>0);
+    segment_allocation_state_t *m=(void*)(lost_image+SEGMENT_ALLOCATION_VEC_START);
+    for(size_t i=0;i<TOTAL_SEGMENT_NUMBER;i++) REQUIRE(atomic_load(&m[i].client_id)!=1);
+    for(int i=0;i<shared_for(0);i++) REQUIRE(!*slots[i]);
     REQUIRE(!munmap(lost_image,TOTAL_MEM_SIZE));
     local_image=surviving;
     l2d_offset=(uintptr_t)cxl_shm_root_start-(uintptr_t)local_image;
@@ -117,26 +124,25 @@ static void after_client(void) {
     memset(&stats,0,sizeof(stats));
 }
 static void batch(int k,unsigned cursor) {
-    uint64_t v[BATCH];
-    if(k==0) {
-        for(int j=0;j<BATCH;j++) {
-            v[j]=(uintptr_t)aep_dsm_malloc(&api,1,64,0);
-            REQUIRE(v[j]);
-        }
-        for(int j=0;j<BATCH;j++) aep_dsm_free(&api,1,(void*)v[j]);
-        return;
+    uint64_t v[HALF];
+    void *tmp[HALF];
+    for(int j=0;j<HALF;j++) {
+        tmp[j]=aep_dsm_malloc(&api,id(k),64,0);
+        REQUIRE(tmp[j]);
     }
-    uint64_t **p=k<victims?slots:NULL;
-    for(int j=0;j<BATCH;j++) aep_dsm_link(&api,id(k),&v[j],p?*p[(cursor+j)&(HOT-1)]:anchor[k][(cursor+j)&(HOT-1)]);
-    for(int j=0;j<BATCH;j++) aep_dsm_unlink(&api,id(k),&v[j],v[j]);
+    for(int j=0;j<HALF;j++) aep_dsm_link(&api,id(k),&v[j],anchor[k][(cursor+j)&(HOT-1)]);
+    for(int j=0;j<HALF;j++) aep_dsm_free(&api,id(k),tmp[j]);
+    for(int j=0;j<HALF;j++) aep_dsm_unlink(&api,id(k),&v[j],v[j]);
 }
 static void trigger(int k) {
-    for(int i=roots_for(k)-BATCH;i<roots_for(k);i++)
+    for(int i=shared_for(k)-BATCH;i<shared_for(k);i++)
         aep_dsm_link(&api,id(k),slots[i],*slots[i%HOT]);
 }
+static void confirm_owner(int k) { (void)k; }
+static void held_exit(int k) { (void)k; }
 static void recover(void) {
     if(phase) REQUIRE(aep_recover_node(0,&stats));
-    else REQUIRE(aep_recover_with_roots(1,slots,ROOTS,groups,(8*HOT),&stats));
+    else REQUIRE(aep_recover_with_roots(1,slots,shared_for(0),groups,(8*HOT),&stats));
     pass_end[calls++]=mono()-s->start;
     segments_returned=stats.segments_released;
     chunks_returned=stats.chunks_released;

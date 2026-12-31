@@ -75,7 +75,7 @@ segment_t* cxl_segment_alloc(int client_id, client_local_state_t *cls){
     segment_t *result = sas_get_segment(sas);
     uint64_t idx = ((uintptr_t)result - (uintptr_t)local_image - SEGMENTS_AREA_START)
                    >> SEGMENT_SHIFT;
-    cls->segments |= UINT64_C(1) << idx;
+    cls->segments[idx / 64] |= UINT64_C(1) << (idx % 64);
     result->client_id = client_id;
     result->used = 0;
     result->next_page = 1; // Page zero contains the segment descriptor.
@@ -96,7 +96,7 @@ void cxl_segment_free(client_local_state_t *cls, segment_t* segment, int client_
 
     uint64_t idx = ((uintptr_t)segment - (uintptr_t)local_image - SEGMENTS_AREA_START)
                    >> SEGMENT_SHIFT;
-    cls->segments &= ~(UINT64_C(1) << idx);
+    cls->segments[idx / 64] &= ~(UINT64_C(1) << (idx % 64));
     segment_allocation_state_t *data = segment_get_sas(segment);
     uint32_t sas_no_use = 0;
     uint32_t otid = client_id;
